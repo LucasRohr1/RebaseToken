@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.18;
 
-import {ERC20} from "openzeppelin-contracts/token/ERC20/ERC20.sol";
-import {Ownable} from "openzeppelin-contracts/access/Ownable.sol";
-import {ReentrancyGuard} from "openzeppelin-contracts/utils/ReentrancyGuard.sol";
-import {AccessControl} from "openzeppelin-contracts/access/AccessControl.sol";
+import {ERC20} from "openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
+import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
+import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {AccessControl} from "openzeppelin-contracts/contracts/access/AccessControl.sol";
 
 
 /**
@@ -14,17 +14,17 @@ import {AccessControl} from "openzeppelin-contracts/access/AccessControl.sol";
  * @notice The interest rate in the smart contract can only decrease
  * @notice Each will user will have their own interest rate that is set to the global interest rate at the time of deposit
  */
-contract RebaseToken is ERC20, Ownable, ReentrancyGuard
+contract RebaseToken is ERC20, Ownable, ReentrancyGuard, AccessControl
 {
     error RebaseToken__InterestRateCanOnlyDecrease(uint256 _currentInterestRate, uint256 _newInterestRate);
  
-    uint256 private s_interestRate = 5e10
+    uint256 private s_interestRate = 5e10;
     mapping(address => uint256) private s_userInterestRate;
     mapping(address => uint256) private s_userLastUpdatedTimestamp;
     uint256 private constant PRECIOSION_FACTOR = 1e18;
     bytes32 private constant MINT_AND_BURN_ROLE = keccak256("MINT_AND_BURN_ROLE");
 
-    event RebaseToken__InterestRateSet(uint256 _newInterestRate)
+    event RebaseToken__InterestRateSet(uint256 _newInterestRate);
 
     constructor() ERC20("RebaseToken", "RBT") Ownable(msg.sender)
     {
@@ -55,7 +55,7 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
     {
         _mintAccruedInterest(_to);
         s_userInterestRate[_to] = s_interestRate;
-        mint(_to, _amount);
+        _mint(_to, _amount);
     }
 
     /**
@@ -70,7 +70,7 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
             _amount = balanceOf(_from);
         }
         _mintAccruedInterest(_from);
-        burn(_from, _amount);
+        _burn(_from, _amount);
     }
 
     function getUserInterestRate(address _user) external view returns (uint256)
@@ -101,10 +101,11 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
      * @param _user The user to calculate the balance for
      * @return The The balance of the user + the interest that has accumulated since the last update
      */
-    function _calculateAccruedInterestForUser(address _user) internal view returns (uint256 linearInterest)
+    function _calculateAccruedInterestForUser(address _user) internal view returns (uint256)
     {
        uint256 timeElapsed = block.timestamp - s_userLastUpdatedTimestamp[_user];
        uint256 linearInterest = PRECIOSION_FACTOR + (s_userInterestRate[_user] * timeElapsed);
+       return linearInterest;
     }
 
     
@@ -131,14 +132,14 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
         }
         if(balanceOf(_recipient) == 0)
         {
-            s_userInterestRate[_recipient] = s_interestRate[msg.sender];
+            s_userInterestRate[_recipient] = s_userInterestRate[msg.sender];
             s_userLastUpdatedTimestamp[_recipient] = block.timestamp;
         }
 
         return super.transfer(_recipient, _amount);
     }
 
-    transferFrom(address _from, address _recipient, uint256 _amount) public override returns (bool)
+    function transferFrom(address _from, address _recipient, uint256 _amount) public override returns (bool)
     {
         _mintAccruedInterest(_from);
         _mintAccruedInterest(_recipient);
@@ -149,7 +150,7 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
         }
         if(balanceOf(_recipient) == 0)
         {
-            s_userInterestRate[_recipient] = s_interestRate[msg.sender];
+            s_userInterestRate[_recipient] = s_userInterestRate[_from];
             s_userLastUpdatedTimestamp[_recipient] = block.timestamp;
         }
 
@@ -170,7 +171,7 @@ contract RebaseToken is ERC20, Ownable, ReentrancyGuard
         // (3) step(1) - step(2) = how much did the balance increase since the last update
         uint256 balanceIncrease = (currentBalance - previousPrincipalBalance);
         // (4) set the user's last updated timestamp
-        s_userLastUpdatedTimestamp[_to] = block.timestamp;
+        s_userLastUpdatedTimestamp[_user] = block.timestamp;
         // (5) mint the interest accrued to the user
         _mint(_user, balanceIncrease);
     }
