@@ -60,7 +60,7 @@ contract RebaseToken is ERC20
      * @param _user The user to calculate the balance for
      * @return The The balance of the user + the interest that has accumulated since the last update
      */
-    function _calculateAccruedInterestForUser(address _user) internal view returns (uint256)
+    function _calculateAccruedInterestForUser(address _user) internal view returns (uint256 linearInterest)
     {
        uint256 timeElapsed = block.timestamp - s_userLastUpdatedTimestamp[_user];
        uint256 linearInterest = PRECIOSION_FACTOR + (s_userInterestRate[_user] * timeElapsed);
@@ -72,14 +72,21 @@ contract RebaseToken is ERC20
         return super.balanceOf(_user) * _calculateAccruedInterestForUser(_user) / PRECIOSION_FACTOR;
     }
     
-    function _mintAccruedInterest(address _to) internal
+    /**
+     * @notice Mint the accrued interest to the user since the last time they interacted with the protocol (e.g, burn, mint, transfer)
+     * @param _user The user to mint the accrued interest to
+     */
+    function _mintAccruedInterest(address _user) internal
     {
         // (1) find the current balance of rebase tokens that have been minted to the user => principal
+        uint256 previousPrincipalBalance = super.balanceOf(_user);
         // (2) calculate the current balance including any interest => balanceOf()
-        // (3) (step(1) - step(2)) * s_interestRate = interest accrued
-        // (4) mint the interest accrued to the user
-        // (5) set the user's last updated timestamp
-
+        uint256 currentBalance = balanceOf(_user);
+        // (3) step(1) - step(2) = how much did the balance increase since the last update
+        uint256 balanceIncrease = (currentBalance - previousPrincipalBalance);
+        // (4) set the user's last updated timestamp
         s_userLastUpdatedTimestamp[_to] = block.timestamp;
+        // (5) mint the interest accrued to the user
+        _mint(_user, balanceIncrease);
     }
 }
