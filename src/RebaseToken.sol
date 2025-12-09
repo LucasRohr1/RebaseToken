@@ -48,6 +48,21 @@ contract RebaseToken is ERC20
         mint(_to, _amount);
     }
 
+    /**
+     * @notice Burn the user tokens when they withdraw from the vault
+     * @param _from The user to burn the tokens from
+     * @param _amount The amount of tokens to burn
+     */
+    function burn(address _from, uint256 _amount) external 
+    {
+        if(_amount == type(uint256).max)
+        {
+            _amount = balanceOf(_from);
+        }
+        _mintAccruedInterest(_from);
+        burn(_from, _amount);
+    }
+
     function getUserInterestRate(address _user) external view returns (uint256)
     {
         return s_userInterestRate[_user];
@@ -73,7 +88,8 @@ contract RebaseToken is ERC20
     }
     
     /**
-     * @notice Mint the accrued interest to the user since the last time they interacted with the protocol (e.g, burn, mint, transfer)
+     * @notice Mint the accrued interest to the user since the last time they interacted with the protocol 
+     * @notice (e.g, burn, mint, transfer, etc)
      * @param _user The user to mint the accrued interest to
      */
     function _mintAccruedInterest(address _user) internal
