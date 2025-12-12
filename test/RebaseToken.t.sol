@@ -5,6 +5,8 @@ import {Test, console} from "forge-std/Test.sol";
 import {RebaseToken} from "../src/RebaseToken.sol";
 import {IRebaseToken} from "../src/interfaces/IRebaseToken.sol";
 import {Vault} from "../src/Vault.sol";
+import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
+import {IAccessControl} from "openzeppelin-contracts/contracts/access/IAccessControl.sol";
 
 
 contract RebaseTokenTest is Test
@@ -62,6 +64,80 @@ contract RebaseTokenTest is Test
         assertEq(address(USER).balance, _redeemAmount);
 
         vm.stopPrank();
+    }
 
+    function testRedeemAfterTimePassed(uint256 depositAmount, uint256 time) public 
+    {
+        time = bound(time, 1000, 20000 days);
+        depositAmount = bound(depositAmount, 1e5, 100 ether);
+        
+        // 1. deposit
+        vm.deal(USER, depositAmount);
+        vm.prank(USER);
+        vault.deposit{value: depositAmount}();
+
+        // 2. warp the time
+        vm.warp(block.timestamp + time);
+        uint256 balanceAfterSomeTime = rebaseToken.balanceOf(USER);
+        
+        // 2. (b) Add the rewrads to the vault
+        vm.deal(OWNER, balanceAfterSomeTime - depositAmount);
+        vm.prank(OWNER);
+        addRewardsToVault(balanceAfterSomeTime - depositAmount);
+        
+        // 3. redeem
+        vm.prank(USER);
+        vault.redeem(type(uint256).max);
+
+        uint256 ethBalance = address(USER).balance;
+
+        assertEq(ethBalance, balanceAfterSomeTime);
+        assertGt(ethBalance, depositAmount);
+    }
+
+    function addRewardsToVault(uint256 _amount) internal {
+        (bool success, ) = payable(address(vault)).call{value: _amount}("");
+        require(success, "Failed to add rewards to vault");
+    }
+
+    function testTransfer(uint256 amount, uint256 amountToSend) public 
+    {
+        amount = bound(amount, 1e5 + 1e5, type(uint96).max);
+        amountToSend = bound(amountToSend, 1e5, amount - 1e5);
+        
+        address user2 = makeAddr("user2");
+        
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        vm.prank(USER);
+        rebaseToken.transfer(user2, amountToSend);
+        
+        uint256 userBalanceAfterTransfer = rebaseToken.balanceOf(USER);
+        uint256 user2BalanceAfterTransfer = rebaseToken.balanceOf(user2);
+        
+        assertEq(userBalanceAfterTransfer, amount - amountToSend);
+        assertEq(user2BalanceAfterTransfer, amountToSend);
+        
+        // check the user interest rate has been inherited (5e10 not 4e10)
+        assertEq(rebaseToken.getUserInterestRate(user2), 5e10);
+    }
+
+    function testCannotSetInterestRateIfNotOwner(uint256 newInterestRate) public 
+    {
+        vm.prank(USER);
+        vm.expectRevert(
+        abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER));
+        rebaseToken.setInterestRate(newInterestRate);
+    }
+
+    function testCannotCallMintAndBurnIfNotOwner() public 
+    {
+        vm.prank(USER);
+        vm.expectPartialRevert(bytes4(IAccessControl.AccessControlUnauthorizedAccount.selector));
+        rebaseToken.mint(USER, 100);
+        vm.expectPartialRevert(bytes4(IAccessControl.AccessControlUnauthorizedAccount.selector));
+        rebaseToken.burn(USER, 100);
     }
 }
