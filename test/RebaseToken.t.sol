@@ -152,4 +152,229 @@ contract RebaseTokenTest is Test
         vm.warp(block.timestamp + 1 hours);
         assertEq(rebaseToken.getPrincipleBalanceOf(USER), amount);
     }
+
+    function testGetRebaseTokenAddress() public view 
+    {
+        assertEq(vault.getRebaseToken(), address(rebaseToken));
+    }
+
+    function testRedeemFailureWhenInsufficientFunds() public 
+    {
+        // 1. USER deposits 1 ETH
+        vm.deal(USER, 2 ether);
+        vm.prank(USER);
+        vault.deposit{value: 2 ether}();
+        
+       vm.warp(block.timestamp + 1 hours);
+       vm.prank(USER);
+       vm.expectRevert(Vault.Vault__RedeemFailed.selector);
+       vault.redeem(type(uint256).max);
+       vm.stopPrank();
+    }
+
+    function testDepositEmitsEvent() public 
+    {
+        uint256 depositAmount = 5 ether;
+        vm.deal(USER, depositAmount);
+        
+        vm.prank(USER);
+        vm.expectEmit(true, true, false, true);
+        emit Vault.Vault__Deposit(USER, depositAmount);
+        vault.deposit{value: depositAmount}();
+    }
+
+    function testRedeemEmitsEvent() public 
+    {
+        uint256 depositAmount = 3 ether;
+        vm.deal(USER, depositAmount);
+        vm.prank(USER);
+        vault.deposit{value: depositAmount}();
+        
+        vm.prank(USER);
+        vm.expectEmit(true, true, false, true);
+        emit Vault.Vault__Redeem(USER, depositAmount);
+        vault.redeem(type(uint256).max);
+    }
+
+    function testRedeemWithExactAmount(uint256 depositAmount, uint256 redeemAmount) public 
+    {
+        depositAmount = bound(depositAmount, 1e5, 10 ether);
+        redeemAmount = bound(redeemAmount, 1e4, depositAmount - 1e4);
+        
+        vm.deal(USER, depositAmount);
+        vm.prank(USER);
+        vault.deposit{value: depositAmount}();
+        
+        uint256 balanceBeforeRedeem = rebaseToken.balanceOf(USER);
+        assertEq(balanceBeforeRedeem, depositAmount);
+        
+        // Redeem exact amount (not type(uint256).max)
+        vm.prank(USER);
+        vault.redeem(redeemAmount);
+        
+        uint256 balanceAfterRedeem = rebaseToken.balanceOf(USER);
+        assertEq(balanceAfterRedeem, depositAmount - redeemAmount);
+        assertEq(address(USER).balance, redeemAmount);
+    }
+
+    // ============ Critical RebaseToken Tests ============
+
+    function testSetInterestRateDecreases() public 
+    {
+        uint256 newRate = 3e10; // Decrease from 5e10 to 3e10
+        
+        // Verify event emission
+        vm.prank(OWNER);
+        vm.expectEmit(true, false, false, true);
+        emit RebaseToken.RebaseToken__InterestRateSet(newRate);
+        rebaseToken.setInterestRate(newRate);
+        
+        // Verify new rate is stored
+        assertEq(rebaseToken.getInterestRate(), newRate);
+        
+        // Existing user should keep old rate
+        vm.deal(USER, 1 ether);
+        vm.prank(USER);
+        vault.deposit{value: 1 ether}();
+        assertEq(rebaseToken.getUserInterestRate(USER), newRate);
+    }
+
+    function testCannotIncreaseInterestRate() public 
+    {
+        uint256 currentRate = rebaseToken.getInterestRate(); // 5e10
+        uint256 higherRate = 6e10;
+        
+        vm.prank(OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RebaseToken.RebaseToken__InterestRateCanOnlyDecrease.selector,
+                currentRate,
+                higherRate
+            )
+        );
+        rebaseToken.setInterestRate(higherRate);
+        
+        // Verify rate unchanged
+        assertEq(rebaseToken.getInterestRate(), currentRate);
+    }
+
+    function testTransferFrom(uint256 amount, uint256 transferAmount) public 
+    {
+        amount = bound(amount, 1e5, type(uint96).max);
+        transferAmount = bound(transferAmount, 1e4, amount - 1e4);
+        
+        address user2 = makeAddr("user2");
+        address user3 = makeAddr("user3");
+        
+        // USER deposits and gets tokens
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        // USER approves user2
+        vm.prank(USER);
+        rebaseToken.approve(user2, transferAmount);
+        
+        // user2 calls transferFrom
+        vm.prank(user2);
+        rebaseToken.transferFrom(USER, user3, transferAmount);
+        
+        // Verify balances
+        assertEq(rebaseToken.balanceOf(USER), amount - transferAmount);
+        assertEq(rebaseToken.balanceOf(user3), transferAmount);
+        
+        // Verify user3 inherited USER's interest rate
+        assertEq(rebaseToken.getUserInterestRate(user3), 5e10);
+        
+        // Verify allowance decreased
+        assertEq(rebaseToken.allowance(USER, user2), 0);
+    }
+
+    function testTransferFromWithMaxAmount() public 
+    {
+        uint256 amount = 1000 ether;
+        address user2 = makeAddr("user2");
+        address user3 = makeAddr("user3");
+        
+        // USER deposits
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        // USER approves user2 for infinite
+        vm.prank(USER);
+        rebaseToken.approve(user2, type(uint256).max);
+        
+        uint256 userBalance = rebaseToken.balanceOf(USER);
+        
+        // user2 calls transferFrom with type(uint256).max
+        vm.prank(user2);
+        rebaseToken.transferFrom(USER, user3, type(uint256).max);
+        
+        // Verify entire balance transferred
+        assertEq(rebaseToken.balanceOf(USER), 0);
+        assertEq(rebaseToken.balanceOf(user3), userBalance);
+    }
+
+    function testBurnWithMaxAmount() public 
+    {
+        uint256 amount = 5 ether;
+        
+        // USER deposits
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        // Time passes, tokens grow
+        vm.warp(block.timestamp + 10 hours);
+        
+        uint256 balanceWithInterest = rebaseToken.balanceOf(USER);
+        assertGt(balanceWithInterest, amount); // Should have grown
+        
+        // Add rewards to vault for redemption
+        vm.deal(OWNER, balanceWithInterest - amount);
+        vm.prank(OWNER);
+        addRewardsToVault(balanceWithInterest - amount);
+        
+        // Vault burns with type(uint256).max
+        vm.prank(USER);
+        vault.redeem(type(uint256).max);
+        
+        // Verify entire balance burned
+        assertEq(rebaseToken.balanceOf(USER), 0);
+    }
+
+    function testTransferToExistingHolder() public 
+    {
+        uint256 amount1 = 10 ether;
+        uint256 amount2 = 5 ether;
+        address user2 = makeAddr("user2");
+        
+        // USER and user2 both deposit at time T0 with rate 5e10
+        vm.deal(USER, amount1);
+        vm.prank(USER);
+        vault.deposit{value: amount1}();
+        
+        vm.deal(user2, amount2);
+        vm.prank(user2);
+        vault.deposit{value: amount2}();
+        
+        // Both have rate 5e10
+        assertEq(rebaseToken.getUserInterestRate(USER), 5e10);
+        assertEq(rebaseToken.getUserInterestRate(user2), 5e10);
+        
+        // Owner decreases rate to 3e10
+        vm.prank(OWNER);
+        rebaseToken.setInterestRate(3e10);
+        
+        // USER transfers to user2 (who already has balance)
+        vm.prank(USER);
+        rebaseToken.transfer(user2, 1 ether);
+        
+        // user2 should KEEP their original rate (not inherit USER's rate)
+        assertEq(rebaseToken.getUserInterestRate(user2), 5e10);
+        
+        // Both should still have their original rates
+        assertEq(rebaseToken.getUserInterestRate(USER), 5e10);
+    }
 }

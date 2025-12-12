@@ -60,4 +60,5 @@ contract Vault is Ownable, ReentrancyGuard
     {
         return address(i_rebaseToken);
     }
+
 }
