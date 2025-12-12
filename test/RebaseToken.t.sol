@@ -377,4 +377,111 @@ contract RebaseTokenTest is Test
         // Both should still have their original rates
         assertEq(rebaseToken.getUserInterestRate(USER), 5e10);
     }
+
+    // ============ Additional Branch Coverage Tests ============
+
+    function testTransferWithMaxAmount() public 
+    {
+        uint256 amount = 10 ether;
+        address user2 = makeAddr("user2");
+        
+        // USER deposits
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        uint256 userBalance = rebaseToken.balanceOf(USER);
+        
+        // Transfer with type(uint256).max (branch at line 129-131)
+        vm.prank(USER);
+        rebaseToken.transfer(user2, type(uint256).max);
+        
+        // Verify entire balance transferred
+        assertEq(rebaseToken.balanceOf(USER), 0);
+        assertEq(rebaseToken.balanceOf(user2), userBalance);
+    }
+
+    function testTransferFromToExistingHolder() public 
+    {
+        uint256 amount1 = 8 ether;
+        uint256 amount2 = 4 ether;
+        address user2 = makeAddr("user2");
+        address user3 = makeAddr("user3");
+        
+        // USER and user3 both deposit (both get rate 5e10)
+        vm.deal(USER, amount1);
+        vm.prank(USER);
+        vault.deposit{value: amount1}();
+        
+        vm.deal(user3, amount2);
+        vm.prank(user3);
+        vault.deposit{value: amount2}();
+        
+        // Owner decreases rate
+        vm.prank(OWNER);
+        rebaseToken.setInterestRate(2e10);
+        
+        // USER approves user2
+        vm.prank(USER);
+        rebaseToken.approve(user2, 1 ether);
+        
+        // user2 transfers from USER to user3 (who already has balance)
+        vm.prank(user2);
+        rebaseToken.transferFrom(USER, user3, 1 ether);
+        
+        // user3 should KEEP their original rate (else branch at line 151)
+        assertEq(rebaseToken.getUserInterestRate(user3), 5e10);
+        assertEq(rebaseToken.getUserInterestRate(USER), 5e10);
+    }
+
+    function testBurnWithSpecificAmount() public 
+    {
+        uint256 amount = 10 ether;
+        uint256 burnAmount = 3 ether;
+        
+        // USER deposits
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        
+        assertEq(rebaseToken.balanceOf(USER), amount);
+        
+        // Add rewards for partial withdrawal
+        vm.deal(OWNER, burnAmount);
+        vm.prank(OWNER);
+        addRewardsToVault(burnAmount);
+        
+        // Redeem specific amount (not type(uint256).max) - else branch at line 68
+        vm.prank(USER);
+        vault.redeem(burnAmount);
+        
+        // Verify partial burn
+        assertEq(rebaseToken.balanceOf(USER), amount - burnAmount);
+        assertEq(address(USER).balance, burnAmount);
+    }
+
+    function testMultipleDepositsUpdateUserRate() public 
+    {
+        uint256 amount1 = 5 ether;
+        uint256 amount2 = 3 ether;
+        
+        // First deposit with rate 5e10
+        vm.deal(USER, amount1);
+        vm.prank(USER);
+        vault.deposit{value: amount1}();
+        assertEq(rebaseToken.getUserInterestRate(USER), 5e10);
+        
+        // Owner decreases rate to 2e10
+        vm.prank(OWNER);
+        rebaseToken.setInterestRate(2e10);
+        
+        // Second deposit should update user's rate to 2e10 (line 57)
+        vm.deal(USER, amount2);
+        vm.prank(USER);
+        vault.deposit{value: amount2}();
+        
+        // User rate should be updated to new global rate
+        assertEq(rebaseToken.getUserInterestRate(USER), 2e10);
+        assertEq(rebaseToken.balanceOf(USER), amount1 + amount2);
+    }
 }
