@@ -12,7 +12,7 @@ import {AccessControl} from "openzeppelin-contracts/contracts/access/AccessContr
  * @author @Lucas Rohr
  * @notice This is a cross-chain rebase token that incentivises users to deposit into a vault
  * @notice The interest rate in the smart contract can only decrease
- * @notice Each will user will have their own interest rate that is set to the global interest rate at the time of deposit
+ * @notice Each user will have their own interest rate that is set to the global interest rate at the time of deposit
  */
 contract RebaseToken is ERC20, Ownable, ReentrancyGuard, AccessControl
 {
