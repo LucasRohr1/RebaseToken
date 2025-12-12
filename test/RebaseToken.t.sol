@@ -47,4 +47,21 @@ contract RebaseTokenTest is Test
 
         assertApproxEqAbs(endBalance - middleBalance, middleBalance - startingBalance, 1e18);
     } 
+
+    function testRedeemStraightAway(uint256 _redeemAmount) public 
+    {
+        _redeemAmount = bound(_redeemAmount, 1e5, 100 ether);
+        vm.startPrank(USER);
+        vm.deal(USER, _redeemAmount);
+        vault.deposit{value: _redeemAmount}();
+        assertEq(address(vault).balance, _redeemAmount);
+
+        vault.redeem(type(uint256).max);
+
+        assertEq(rebaseToken.balanceOf(USER), 0);
+        assertEq(address(USER).balance, _redeemAmount);
+
+        vm.stopPrank();
+
+    }
 }

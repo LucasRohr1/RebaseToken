@@ -37,6 +37,11 @@ contract Vault is Ownable, ReentrancyGuard
     */
     function redeem(uint256 _amount) external nonReentrant
     {
+        if(_amount == type(uint256).max)
+        {
+            _amount = i_rebaseToken.balanceOf(msg.sender);
+        }
+
         IRebaseToken(i_rebaseToken).burn(msg.sender, _amount);
         (bool success, ) = payable(msg.sender).call{value: _amount}("");
         if(!success)
