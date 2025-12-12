@@ -140,4 +140,16 @@ contract RebaseTokenTest is Test
         vm.expectPartialRevert(bytes4(IAccessControl.AccessControlUnauthorizedAccount.selector));
         rebaseToken.burn(USER, 100);
     }
+
+    function testGetPrincipleAmount(uint256 amount) public 
+    {
+        amount = bound(amount, 1e5, type(uint96).max);
+        vm.deal(USER, amount);
+        vm.prank(USER);
+        vault.deposit{value: amount}();
+        assertEq(rebaseToken.getPrincipleBalanceOf(USER), amount);
+        
+        vm.warp(block.timestamp + 1 hours);
+        assertEq(rebaseToken.getPrincipleBalanceOf(USER), amount);
+    }
 }
