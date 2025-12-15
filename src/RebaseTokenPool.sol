@@ -3,12 +3,12 @@ pragma solidity ^0.8.18;
 
 import {TokenPool} from "ccip/ccip/pools/TokenPool.sol";
 import {Pool} from "ccip/ccip/libraries/Pool.sol";
-import {IBurnMintERC20} from "ccip/shared/token/ERC20/IBurnMintERC20.sol";
+import {IERC20} from "ccip/vendor/openzeppelin-solidity/v4.8.3/contracts/token/ERC20/IERC20.sol";
 import {IRebaseToken} from "./interfaces/IRebaseToken.sol";
 
 contract RebaseTokenPool is TokenPool
 {
-    constructor(IBurnMintERC20 token, address[] memory allowlist, address rmnProxy, address router) 
+    constructor(IERC20 token, address[] memory allowlist, address rmnProxy, address router) 
     TokenPool(token, allowlist, rmnProxy, router) 
     {}
 
