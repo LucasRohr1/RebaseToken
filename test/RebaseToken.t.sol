@@ -136,7 +136,7 @@ contract RebaseTokenTest is Test
     {
         vm.prank(USER);
         vm.expectPartialRevert(bytes4(IAccessControl.AccessControlUnauthorizedAccount.selector));
-        rebaseToken.mint(USER, 100);
+        rebaseToken.mint(USER, 100, rebaseToken.getInterestRate());
         vm.expectPartialRevert(bytes4(IAccessControl.AccessControlUnauthorizedAccount.selector));
         rebaseToken.burn(USER, 100);
     }

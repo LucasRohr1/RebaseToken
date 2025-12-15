@@ -3,13 +3,13 @@ pragma solidity ^0.8.18;
 
 import {TokenPool} from "ccip/ccip/pools/TokenPool.sol";
 import {Pool} from "ccip/ccip/libraries/Pool.sol";
-import {IBurnMintERC20} from "ccip/ccip/interfaces/IBurnMintERC20.sol";
+import {IBurnMintERC20} from "ccip/shared/token/ERC20/IBurnMintERC20.sol";
 import {IRebaseToken} from "./interfaces/IRebaseToken.sol";
 
 contract RebaseTokenPool is TokenPool
 {
     constructor(IBurnMintERC20 token, address[] memory allowlist, address rmnProxy, address router) 
-    TokenPool(token, 18, allowlist, rmnProxy, router) 
+    TokenPool(token, allowlist, rmnProxy, router) 
     {}
 
     function lockOrBurn(Pool.LockOrBurnInV1 calldata lockOrBurnIn) 
@@ -18,8 +18,7 @@ contract RebaseTokenPool is TokenPool
         returns (Pool.LockOrBurnOutV1 memory) 
         {
             _validateLockOrBurn(lockOrBurnIn);
-            address originalSender = abi.decode(lockOrBurnIn.originalSender, (address));
-            uint256 userInterestRate = IRebaseToken(address(i_token)).getUserInterestRate(originalSender);
+            uint256 userInterestRate = IRebaseToken(address(i_token)).getUserInterestRate(lockOrBurnIn.originalSender);
             IRebaseToken(address(i_token)).burn(address(this), lockOrBurnIn.amount);
 
             return Pool.LockOrBurnOutV1({

@@ -26,7 +26,8 @@ contract Vault is Ownable, ReentrancyGuard
     */
     function deposit() external payable nonReentrant
     {
-        IRebaseToken(i_rebaseToken).mint(msg.sender, msg.value);
+        uint256 interestRate = i_rebaseToken.getInterestRate();
+        IRebaseToken(i_rebaseToken).mint(msg.sender, msg.value, interestRate);
         emit Vault__Deposit(msg.sender, msg.value);
     }
 
